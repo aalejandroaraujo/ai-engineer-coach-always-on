@@ -20,3 +20,6 @@ marketing/
 
 # Playwright test results
 test-results/
+
+# Always-on service runtime log
+service/server.log

@@ -20,6 +20,49 @@ https://github.com/user-attachments/assets/9f0239bf-20e0-459f-b137-17cce0edd1b2
 
 ---
 
+## ⚡ About this fork
+
+This is a **personal fork** of Microsoft's [AI-Engineering-Coach](https://github.com/microsoft/AI-Engineering-Coach), with a few additions I built for my own workflow. It was **vibecoded with [Claude Code](https://www.claude.com/product/claude-code)** for personal use — it works for me, but it ships as-is.
+
+The upstream extension only runs inside VS Code (or the Copilot app canvas) and parses your logs on demand. I wanted it running **continuously in the background as a local service**, refreshing in real time, including my terminal-based Claude Code and Codex sessions. So I added that.
+
+### What I added on top of upstream
+
+| Addition | What it does | Why |
+|---|---|---|
+| **Always-on local server** — [`service/server.mjs`](service/server.mjs) | Serves the dashboard at `http://127.0.0.1:7878` from a standalone Node process — no VS Code, no Copilot app needed. Loopback-only. | I wanted the dashboard up all the time, not just when VS Code is open. |
+| **Live auto-refresh** | A debounced `fs.watch` re-parses logs and pushes updates to open tabs the moment a session changes — now also covering Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), which the built-in discovery did not watch. | So the numbers stay current in real time while I work in the terminal. |
+| **Headless report generator** — [`service/report.ts`](service/report.ts) | Writes the same Markdown + JSON summary as the VS Code "Export Summary" command, with no editor open. | A daily snapshot without opening anything. |
+| **Run-as-a-service launcher** — [`service/run-hidden.vbs`](service/run-hidden.vbs) | Starts the server with no console window, for Windows Task Scheduler "at log on". | Set-and-forget background service. |
+
+Supporting source changes: [`src/canvas/host.ts`](src/canvas/host.ts) gained a `watch` option, a `reload()` method, and the debounced watcher; [`src/core/parser.ts`](src/core/parser.ts) and [`src/core/parser-harnesses.ts`](src/core/parser-harnesses.ts) gained `findWatchDirs()` / `findExternalHarnessDirs()` so the watcher also covers the CLI-tool log directories. Everything else is upstream's.
+
+### Run the always-on dashboard
+
+```bash
+npm ci
+npm run build
+node service/server.mjs        # http://127.0.0.1:7878  (set COACH_PORT to change the port)
+```
+
+Generate a report anytime:
+
+```bash
+npx tsx service/report.ts      # writes Markdown + JSON to ~/coach-reports
+```
+
+To run it automatically in the background on Windows, register [`service/run-hidden.vbs`](service/run-hidden.vbs) as a Task Scheduler task triggered **At log on**.
+
+### Contributions welcome
+
+Clone it, fork it, open issues or PRs — all welcome. 🙌 It's a hobby project so I may be slow to respond, but I'd be happy to have company.
+
+### Disclaimer
+
+This fork is **not affiliated with, endorsed by, or supported by Microsoft**. It is a personal, vibecoded project provided **as-is, with no warranties**. The original project's privacy posture is preserved — everything still runs locally and reads your logs read-only (see [Privacy](#privacy) below). Microsoft's original license, copyright, and trademark terms continue to apply — see [LICENSE](LICENSE), [NOTICE](NOTICE), and the [upstream repository](https://github.com/microsoft/AI-Engineering-Coach).
+
+---
+
 ## What it does
 
 AI Engineer Coach reads your local AI session logs and turns them into actionable insights — no data leaves your machine.

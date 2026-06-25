@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Analyzer } from '../core/analyzer';
-import { findLogsDirs, parseAllLogsAsyncDetailed, type LoadProgress, type ParseResult } from '../core/parser';
+import { findLogsDirs, findWatchDirs, parseAllLogsAsyncDetailed, type LoadProgress, type ParseResult } from '../core/parser';
 import { getRpcHandler } from '../webview/panel-rpc';
 import { getDashboardShellHtml } from '../webview/dashboard-shell';
 
@@ -23,11 +23,19 @@ export interface CanvasHostOptions {
   distDir: string;
   /** Name of the repo/folder the canvas was opened in; scopes the initial "Current" workspace filter. */
   repoName?: string;
+  /** When true, watch the discovered log directories and re-parse on change so an
+   *  always-on server stays live without a restart. Off by default (Copilot canvas
+   *  parses once per open). */
+  watch?: boolean;
+  /** Debounce window (ms) collapsing a burst of file events into one re-parse. */
+  watchDebounceMs?: number;
 }
 
 export interface CanvasHost {
   handle(req: IncomingMessage, res: ServerResponse): void;
   start(): void;
+  /** Force an immediate re-parse + broadcast (no-op while a parse is already running). */
+  reload(): void;
   dispose(): void;
 }
 
@@ -215,37 +223,78 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
     res.end('Not found');
   }
 
+  let parsing = false;
+  const watchers: fs.FSWatcher[] = [];
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function runParse(): Promise<void> {
+    if (parsing) return;
+    parsing = true;
+    try {
+      const dirs = findLogsDirs();
+      const { result } = await parseAllLogsAsyncDetailed(dirs, (p) => {
+        lastProgress = p;
+        broadcast({ type: 'progress', ...p });
+      });
+      parseResult = result;
+      analyzer = new Analyzer(result.sessions, result.editLocIndex, result.workspaces);
+      ready = true;
+      broadcast({ type: 'dataReady', currentWorkspace });
+      try {
+        await analyzer.warmUp();
+      } catch { /* warm-up is best effort */ }
+    } catch (error: unknown) {
+      broadcast({ type: 'progress', phase: -1, pct: 0, detail: error instanceof Error ? error.message : 'Failed to load sessions' });
+    } finally {
+      parsing = false;
+    }
+  }
+
+  // Collapse a burst of file events into a single re-parse. If a parse is still
+  // running when the timer fires, wait one more window rather than dropping the
+  // refresh — the incremental cache keeps each re-parse cheap.
+  function scheduleReload(): void {
+    if (reloadTimer) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      if (parsing) { scheduleReload(); return; }
+      void runParse();
+    }, options.watchDebounceMs ?? 4000);
+  }
+
+  function startWatching(): void {
+    for (const dir of findWatchDirs()) {
+      try {
+        watchers.push(fs.watch(dir, { recursive: true }, () => scheduleReload()));
+      } catch { /* dir gone or recursive watch unsupported here — skip it */ }
+    }
+  }
+
   function start(): void {
     if (started) return;
     started = true;
     void (async () => {
-      try {
-        const dirs = findLogsDirs();
-        const { result } = await parseAllLogsAsyncDetailed(dirs, (p) => {
-          lastProgress = p;
-          broadcast({ type: 'progress', ...p });
-        });
-        parseResult = result;
-        analyzer = new Analyzer(result.sessions, result.editLocIndex, result.workspaces);
-        ready = true;
-        broadcast({ type: 'dataReady', currentWorkspace });
-        try {
-          await analyzer.warmUp();
-        } catch { /* warm-up is best effort */ }
-      } catch (error: unknown) {
-        broadcast({ type: 'progress', phase: -1, pct: 0, detail: error instanceof Error ? error.message : 'Failed to load sessions' });
-      }
+      await runParse();
+      if (options.watch) startWatching();
     })();
   }
 
+  function reload(): void {
+    void runParse();
+  }
+
   function dispose(): void {
+    if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = undefined; }
+    for (const w of watchers) {
+      try { w.close(); } catch { /* already closed */ }
+    }
+    watchers.length = 0;
     for (const client of sseClients) {
       try { client.end(); } catch { /* already closed */ }
     }
     sseClients.clear();
   }
 
-  return { handle, start, dispose };
+  return { handle, start, reload, dispose };
 }
 
 function getCanvasHtml(): string {

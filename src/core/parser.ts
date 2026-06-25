@@ -14,7 +14,7 @@ import type { DirMetas, ParseResult, SessionSource } from './cache';
 import { findVsCodeDirs, scanVsCodeDirs, processWorkspaceEntry, processWorkspaceEntryAsync, harnessFromPath } from './parser-vscode';
 import { computeSessionTotals, createRunningTotals, type SessionTotals } from './session-totals';
 import { findXcodeDirs, parseXcodeDatabases, parseXcodeDatabasesAsync } from './parser-xcode';
-import { collectExternalHarnessesAsync, collectExternalHarnessesSync, EXTERNAL_HARNESS_SET } from './parser-harnesses';
+import { collectExternalHarnessesAsync, collectExternalHarnessesSync, EXTERNAL_HARNESS_SET, findExternalHarnessDirs } from './parser-harnesses';
 import { warnCore } from './log';
 
 export type { ParseResult };
@@ -96,6 +96,12 @@ function pct(phase: number, intraPhase: number): number {
 
 export function findLogsDirs(): string[] {
   return [...findVsCodeDirs(), ...findXcodeDirs()];
+}
+
+/** All directories worth watching for live re-parse: the VS Code / Xcode dirs
+ *  plus the external-harness (Claude Code, Codex, OpenCode) session dirs. */
+export function findWatchDirs(): string[] {
+  return [...findLogsDirs(), ...findExternalHarnessDirs()];
 }
 
 function partitionDirs(logsDirs: string[]): { vsCodeDirs: string[]; xcodeDirs: string[] } {

@@ -91,6 +91,14 @@ export function hasExternalHarnessSources(): boolean {
   return findClaudeDirs().length > 0 || findCodexDirs().length > 0 || findOpenCodeDirs().length > 0;
 }
 
+/** Directories that hold external-harness (Claude Code, Codex, OpenCode) session
+ *  files. Used by the always-on canvas server to watch them for live re-parse —
+ *  `findLogsDirs()` only covers VS Code / Xcode, so without this CLI-tool sessions
+ *  would parse but never trigger a refresh. */
+export function findExternalHarnessDirs(): string[] {
+  return [...findClaudeDirs(), ...findCodexDirs(), ...findOpenCodeDirs()];
+}
+
 export function collectExternalHarnessesSync(workspaces: WorkspaceMap, sessions: Session[]): void {
   const ctx: HarnessCollectionContext = { workspaces, sessions };
   for (const harness of EXTERNAL_HARNESSES) {
