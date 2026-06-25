@@ -26,6 +26,8 @@ This is a **personal fork** of Microsoft's [AI-Engineering-Coach](https://github
 
 The upstream extension only runs inside VS Code (or the Copilot app canvas) and parses your logs on demand. I wanted it running **continuously in the background as a local service**, refreshing in real time, including my terminal-based Claude Code and Codex sessions. So I added that.
 
+<p align="center"><img src="media/01-dashboard.png" alt="AI Engineer Coach dashboard running as an always-on local service" width="900"></p>
+
 ### What I added on top of upstream
 
 | Addition | What it does | Why |
